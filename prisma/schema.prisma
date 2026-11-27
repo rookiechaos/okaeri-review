@@ -1,0 +1,106 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PersonaType {
+  izakaya     // Izakaya or yakitori restaurant with a warm, energetic tone
+  ramen       // Ramen shop with a direct, craft-focused tone
+  fine_dining // Upscale Japanese restaurant with formal, polite language
+}
+
+enum UserRole {
+  owner   // Primary account holder who connects the store
+  partner // Invited collaborator who helps manage reviews
+}
+
+enum ReviewStatus {
+  FETCHED         // Imported from Google
+  ALREADY_REPLIED // Already had a reply on Google when imported
+  AI_DRAFTED      // AI generated two reply drafts and a translation where applicable
+  NOTIFIED        // Sent a review notification card through LINE
+  POSTING         // Publishing to Google with concurrent attempts locked out
+  PUBLISHED       // Reply successfully published to Google
+  FAILED          // Draft generation, notification delivery, or publishing failed
+}
+
+model Store {
+  id                 String      @id @default(uuid()) @db.Uuid
+  googleAccountId    String      @map("google_account_id")
+  googleLocationId   String      @unique @map("google_location_id")
+  storeName          String      @map("store_name")
+  personaType        PersonaType @default(izakaya) @map("persona_type")
+  signatureMenu      String?     @map("signature_menu")
+  googleAccessToken  String      @map("google_access_token")
+  googleRefreshToken String      @map("google_refresh_token")
+  tokenExpiresAt     DateTime    @map("token_expires_at")
+  inviteCode         String      @unique @map("invite_code")
+  isActive           Boolean     @default(true) @map("is_active")
+  reviewPollAttemptedAt DateTime? @map("review_poll_attempted_at")
+  reviewPollWatermark   DateTime? @map("review_poll_watermark")
+  reviewPollStartedAt   DateTime? @map("review_poll_started_at")
+  reviewPollPageToken   String?   @map("review_poll_page_token")
+  reviewPollLeaseUntil  DateTime? @map("review_poll_lease_until")
+  createdAt          DateTime    @default(now()) @map("created_at")
+  updatedAt          DateTime    @updatedAt @map("updated_at")
+
+  users   StoreUser[]
+  reviews Review[]
+
+  @@index([isActive, reviewPollAttemptedAt])
+  @@map("stores")
+}
+
+model StoreUser {
+  id            String   @id @default(uuid()) @db.Uuid
+  storeId       String   @map("store_id") @db.Uuid
+  lineUserId    String   @map("line_user_id")
+  displayName   String?  @map("display_name")
+  role          UserRole @default(owner)
+  notifyEnabled Boolean  @default(true) @map("notify_enabled")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, lineUserId])
+  @@map("store_users")
+}
+
+model Review {
+  id                    String       @id @default(uuid()) @db.Uuid
+  storeId               String       @map("store_id") @db.Uuid
+  googleReviewId        String       @unique @map("google_review_id")
+  reviewerName          String       @map("reviewer_name")
+  rating                Int
+  reviewLanguage        String?      @map("review_language")
+  reviewComment         String?      @map("review_comment")
+  translatedCommentJa   String?      @map("translated_comment_ja")
+  aiDraftA              String?      @map("ai_draft_a")
+  aiDraftB              String?      @map("ai_draft_b")
+  ownerAdvice           String?      @map("owner_advice")
+  finalReplyText        String?      @map("final_reply_text")
+  repliedByLineUserId   String?      @map("replied_by_line_user_id")
+  status                ReviewStatus @default(FETCHED)
+  googleCreateTime      DateTime     @map("google_create_time")
+  repliedAt             DateTime?    @map("replied_at")
+  workflowNextAttemptAt DateTime?    @map("workflow_next_attempt_at")
+  workflowLeaseUntil    DateTime?    @map("workflow_lease_until")
+  draftAttempts         Int          @default(0) @map("draft_attempts")
+  notificationAttempts  Int          @default(0) @map("notification_attempts")
+  notificationStartedAt DateTime?    @map("notification_started_at")
+  notificationPayload   String?      @map("notification_payload")
+  createdAt             DateTime     @default(now()) @map("created_at")
+  updatedAt             DateTime     @updatedAt @map("updated_at")
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, status])
+  @@index([createdAt])
+  @@index([status, workflowNextAttemptAt])
+  @@index([notificationStartedAt])
+  @@map("reviews")
+}
